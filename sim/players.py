@@ -5,12 +5,12 @@ class Player:
         self.player_id = player_id
         self.true_skill = true_skill
         self.rating = rating
-
+        self.settled_at = None
         self.games_played = 0 # not set before as always starts at 0
 
     def __repr__(self): # print function of an object made from this class
         rounded_true_skill = round(self.true_skill,1)
-        return f"Player id: {self.player_id}, true skill: {rounded_true_skill}, rating: {self.rating}, games: {self.games_played}"
+        return f"Player id: {self.player_id}, true skill: {rounded_true_skill}, rating: {self.rating:.1f}, games: {self.games_played}"
 
     def add_games_played(self):
         self.games_played = self.games_played + 1
