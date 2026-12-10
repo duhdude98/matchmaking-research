@@ -4,9 +4,13 @@ import numpy as np
 from scipy.stats import spearmanr
 import pandas as pd
 from glicko2 import Player as GlickoPlayer
+import trueskill
 
 CHECK_EVERY = 1000 # how often we take a snapshot of the stats
 SETTLE_THRESHOLD = 100 # how close the rating must be to true skill to be "settled"
+
+TS_ENV = trueskill.TrueSkill(mu=1500, sigma=500, beta=250, tau=5, draw_probability=0) # this creates the environment for the true skills to wirk (also all the default values for true skill are x60 to account for scale and comparisons sake)
+
 
 def calc_win_probability(rating_1, rating_2):
     return 1 / (1 + 10**((rating_2-rating_1) / 400)) # takes two ratings and calculates the win probabilty of the first rating 1 winning (remember this the the estimate of the system of this rating winning, not the true skill/level the player actually is - its what the system thinks is gonna happen)
@@ -19,10 +23,10 @@ def elo_update(winner, loser, K=32): # winner and loser will come from the play_
     Pb = calc_win_probability(loser.rating, winner.rating)
 
     # Update the Elo Ratings
-    winner.rating = winner.rating + K * (1 - Pa) # These two assume the first player parameter obviously wins the match, hence their elo increases and loser decreases - if the winner had a lower rating than loser, their rating would increase at a greater proportion
+    winner.rating = winner.rating + K * (1 - Pa) # These two assume the first player parameter obviously wins the match and loser lost
     loser.rating = loser.rating + K * (-Pb)
 
-def glicko_update(winner, loser):
+def glicko_update(winner, loser): # for glicko, they use the winners ratings and rd to calc the losers new rating and vice versa so the old values for both must be saved. Otherwise, the losers values would be updated with the wrong winner values and vice versa.
     winner_old_rating = winner.glicko.rating
     winner_old_rd = winner.glicko.rd
 
@@ -36,6 +40,11 @@ def glicko_update(winner, loser):
     winner.rating = winner.glicko.rating
     loser.rating = loser.glicko.rating
 
+def trueskill_update(winner, loser):
+    winner.ts, loser.ts = TS_ENV.rate_1vs1(winner.ts, loser.ts) # uses true skill library to calculate winner, loser and calculate ratings and whatnot
+    winner.rating = winner.ts.mu # in ts, mu is the rating variable
+    loser.rating = loser.ts.mu
+
 def check_settled(player):
     if player.settled_at is None and abs(player.rating-player.true_skill) < SETTLE_THRESHOLD:
         player.settled_at = player.games_played
@@ -48,6 +57,7 @@ def run_simulation(system_name, update_function, player_amount=1000):
 
         for player in players_list:
             player.glicko = GlickoPlayer() # no parameters so the system starts from original settings
+            player.ts = TS_ENV.create_rating() 
 
         for i in range (50000):
            player_a, player_b = rng.choice(players_list, size=2, replace=False) # this takes two players from our players list and the replace means the same player cant be chose twice so nobody plays themselves
@@ -69,7 +79,7 @@ def run_simulation(system_name, update_function, player_amount=1000):
                avg_games_played = ((i+1) * 2) / player_amount 
                rating_true_skill_dev = np.mean(rating_true_skill_diff) # mean of how much each players rating deviates from their true skill
                rho = spearmanr(players_ratings, players_true_skills).statistic # calculates spearmans correlation
-               ratings_mean = np.mean(players_ratings) # must always be 1500 (or whatever they started with) as whatever one gains, the other loses
+               ratings_mean = np.mean(players_ratings) # should stay as 1500 for Elo only as its zero sum but Glicko-2 and TrueSkill can change
 
                results.append({
         "matches": i + 1,
@@ -103,3 +113,4 @@ def run_simulation(system_name, update_function, player_amount=1000):
 if __name__ == "__main__": # only if this is the current file being ran directly
     run_simulation("elo", elo_update)
     run_simulation("glicko2", glicko_update)
+    run_simulation("true_skill", trueskill_update)
