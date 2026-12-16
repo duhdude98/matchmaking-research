@@ -26,6 +26,28 @@ def elo_update(winner, loser, K=32): # winner and loser will come from the play_
     winner.rating = winner.rating + K * (1 - Pa) # These two assume the first player parameter obviously wins the match and loser lost
     loser.rating = loser.rating + K * (-Pb)
 
+def elo_update16(winner, loser, K=16): # winner and loser will come from the play_match function so obviously, surprises can sometimes happen
+    # Calculate the probability that the winner would have won
+    Pa = calc_win_probability(winner.rating, loser.rating)
+
+    # Calculate the proability that the loser would have won
+    Pb = calc_win_probability(loser.rating, winner.rating)
+
+    # Update the Elo Ratings
+    winner.rating = winner.rating + K * (1 - Pa) # These two assume the first player parameter obviously wins the match and loser lost
+    loser.rating = loser.rating + K * (-Pb)
+
+def elo_update64(winner, loser, K=64): # winner and loser will come from the play_match function so obviously, surprises can sometimes happen
+    # Calculate the probability that the winner would have won
+    Pa = calc_win_probability(winner.rating, loser.rating)
+
+    # Calculate the proability that the loser would have won
+    Pb = calc_win_probability(loser.rating, winner.rating)
+
+    # Update the Elo Ratings
+    winner.rating = winner.rating + K * (1 - Pa) # These two assume the first player parameter obviously wins the match and loser lost
+    loser.rating = loser.rating + K * (-Pb)
+
 def glicko_update(winner, loser): # for glicko, they use the winners ratings and rd to calc the losers new rating and vice versa so the old values for both must be saved. Otherwise, the losers values would be updated with the wrong winner values and vice versa.
     winner_old_rating = winner.glicko.rating
     winner_old_rd = winner.glicko.rd
@@ -40,7 +62,7 @@ def glicko_update(winner, loser): # for glicko, they use the winners ratings and
     winner.rating = winner.glicko.rating
     loser.rating = loser.glicko.rating
 
-def trueskill_update(winner, loser):
+def true_skill_update(winner, loser):
     winner.ts, loser.ts = TS_ENV.rate_1vs1(winner.ts, loser.ts) # uses true skill library to calculate winner, loser and calculate ratings and whatnot
     winner.rating = winner.ts.mu # in ts, mu is the rating variable
     loser.rating = loser.ts.mu
@@ -49,17 +71,16 @@ def check_settled(player):
     if player.settled_at is None and abs(player.rating-player.true_skill) < SETTLE_THRESHOLD:
         player.settled_at = player.games_played
 
-def run_simulation(system_name, update_function, player_amount=1000):
-        seed = 42
+def run_simulation(system_name, update_function, player_amount=1000, num_matches = 50000, seed=42):
         rng = np.random.default_rng(seed) # holds the random dice generator
-        players_list = generate_players(player_amount=player_amount)
+        players_list = generate_players(player_amount=player_amount, seed=seed)
         results = []
 
         for player in players_list:
             player.glicko = GlickoPlayer() # no parameters so the system starts from original settings
             player.ts = TS_ENV.create_rating() 
 
-        for i in range (50000):
+        for i in range (num_matches):
            player_a, player_b = rng.choice(players_list, size=2, replace=False) # this takes two players from our players list and the replace means the same player cant be chose twice so nobody plays themselves
            winner, loser = play_match(player_a, player_b, rng) # picks winner and loser from those two players that were picked
            matches_played = (i+1)
@@ -71,8 +92,8 @@ def run_simulation(system_name, update_function, player_amount=1000):
                players_true_skills = []
                players_ratings = []
                for j in range(len(players_list)): # compiles list of all true skills and ratings
-                   players_true_skills.append(players_list[j].true_skill)
-                   players_ratings.append(players_list[j].rating)
+                    players_true_skills.append(players_list[j].true_skill)
+                    players_ratings.append(players_list[j].rating)
 
                rating_true_skill_diff = [abs(p.rating - p.true_skill) for p in players_list]
 
@@ -87,30 +108,56 @@ def run_simulation(system_name, update_function, player_amount=1000):
         "mean_abs_error": rating_true_skill_dev,
         "spearman": rho,
 })
-               if (i + 1) % 10000 == 0: # so console isnt flooded with the prints
-                  print(f"Type of rating system : {system_name}")
-                  print(f"Rating to true skill deviation: {rating_true_skill_dev:.1f}")
-                  print(f"Correlation between ratings and true skill: {rho:.3f}")
-                  print(f"Mean rating: {ratings_mean:.2f}")
-                  print(f"Matches played: {matches_played}")
-                  print("")
-
-        top_players = sorted(players_list, key=lambda p: p.rating, reverse=True) # makes a new list sorted based of ratings from highest to lowest 
-
-        for player in top_players[:5]: # prints top 5 of list
-           print(player)
-
-        print("")
         far_players = [p for p in players_list if abs(p.true_skill - 1500) > SETTLE_THRESHOLD] # only players who started more than 100 away from their true skill
         settled_players = [p.settled_at for p in far_players if p.settled_at is not None] # of those, the ones that settled, and when
 
-        print(f"Players that did not settle: {len(far_players) - len(settled_players)} out of {len(far_players)} tested") # players already within the threshold at the start weren't tested
-        print(f"Median games it took to settle: {np.median(settled_players)}") # median not affected by skewness like mean
+        rating_true_skill_dev = rating_true_skill_dev.round(2)
+        rho = rho.round(3)
+        ratings_mean = ratings_mean.round(2)
+        
+        key_stats = {
+        "System" : system_name,
+        "Error" : float(rating_true_skill_dev),
+        "Seed" : seed,
+        "Spearman" : float(rho),
+        "Mean" : float(ratings_mean),
+        "Matches" : matches_played,
+        "Not settled": len(far_players) - len(settled_players),
+        "Players tested" : len(far_players),
+        "Median games to settle" : float(np.median(settled_players)) # median not affected by skewness like mean
+        }
+
+        print(key_stats)
+        print("")
+# the key stats only contains the stats by the end wheras the results contain all the stats every 1000th game which is plotted
 
         table = pd.DataFrame(results).round(3)
-        table.to_csv(f"results/{system_name}.csv", index=False)
+        table.to_csv(f"results/{system_name}_seed{seed}.csv", index=False)
+
+        return key_stats
  
 if __name__ == "__main__": # only if this is the current file being ran directly
-    run_simulation("elo", elo_update)
-    run_simulation("glicko2", glicko_update)
-    run_simulation("true_skill", trueskill_update)
+
+    systems = ["elo", "glicko2", "true_skill", "elo_k16", "elo_k64"]
+    systems_update = [elo_update, glicko_update, true_skill_update, elo_update16, elo_update64]
+
+    summaries = []
+    for i in range(len(systems)):
+        system = systems[i]
+        system_update_function = systems_update[i]
+        for j in range(0,6):
+           key_stats = run_simulation(system_name=system, update_function = system_update_function, seed = j)
+           summaries.append(key_stats)
+
+    table = pd.DataFrame(summaries).round(3)
+    table.to_csv(f"results/summary.csv", index=False)
+
+    averages = table.drop(columns="Seed").groupby("System").mean(numeric_only=True) # removes seed from the table as its irrelevant
+    averages.to_csv("results/summary_avg.csv")
+
+    elo_long = run_simulation(update_function=elo_update, num_matches=200000, system_name="elo_long")
+    glicko2_long = run_simulation(update_function=glicko_update, num_matches=200000, system_name="glicko2_long")
+    true_skill_long = run_simulation(update_function=true_skill_update, num_matches=200000, system_name="true_skill_long")
+    summaries_long = [elo_long, glicko2_long, true_skill_long]
+    table1 = pd.DataFrame(summaries_long).round(3)
+    table1.to_csv("results/summary_long.csv", index = False)

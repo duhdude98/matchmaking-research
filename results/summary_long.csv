@@ -1,0 +1,4 @@
+System,Error,Seed,Spearman,Mean,Matches,Not settled,Players tested,Median games to settle
+elo_long,44.73,42,0.981,1500.0,200000,2,724,39.0
+glicko2_long,44.34,42,0.985,1504.59,200000,0,724,3.0
+true_skill_long,60.01,42,0.994,1508.83,200000,0,724,2.0
